@@ -168,6 +168,7 @@ test('publishes Solar Charger measurements on solar paths', () => {
   assert.deepEqual(delta.updates[0].values, [
     { path: 'electrical.solar.mppt.voltage', value: 13.48 },
     { path: 'electrical.solar.mppt.current', value: 3.6 },
+    { path: 'electrical.solar.mppt.power', value: 48.53 },
     { path: 'electrical.solar.mppt.panelPower', value: 50 },
     { path: 'electrical.solar.mppt.yieldToday', value: 3348000 },
     { path: 'electrical.solar.mppt.loadCurrent', value: 2 },
@@ -175,6 +176,30 @@ test('publishes Solar Charger measurements on solar paths', () => {
     { path: 'electrical.solar.mppt.chargerState', value: 'float' },
     { path: 'electrical.solar.mppt.chargerError', value: 'no_error' }
   ])
+  assert.deepEqual(delta.updates[0].meta, [{
+    path: 'electrical.solar.mppt.power',
+    value: { units: 'W', description: 'DC power, voltage × current' }
+  }])
+})
+
+test('publishes SmartShunt power from voltage and current', () => {
+  const powerOf = measurements => measurementDelta({ id: 'house' }, {
+    record_type: 0x02, measurements
+  }).updates[0].values.find(({ path }) => path === 'electrical.batteries.house.power')?.value
+
+  // 13.81 × 4.535 is 62.628350000000005 in floating point.
+  assert.equal(powerOf({ battery_voltage_v: 13.81, battery_current_a: 4.535 }), 62.63)
+  assert.equal(powerOf({ battery_voltage_v: 13.33, battery_current_a: -11.03 }), -147.03)
+  assert.equal(powerOf({ battery_voltage_v: 12.8, battery_current_a: 0 }), 0)
+  assert.equal(powerOf({ battery_voltage_v: 12.8, battery_current_a: null }), undefined)
+  assert.equal(powerOf({ battery_voltage_v: null, battery_current_a: 4.2 }), undefined)
+})
+
+test('omits power metadata when no power is published', () => {
+  const update = measurementDelta({ id: 'house' }, {
+    record_type: 0x02, measurements: { battery_voltage_v: 12.8 }
+  }).updates[0]
+  assert.equal(update.meta, undefined)
 })
 
 // Signal K enumerates chargingMode; the VE.Direct state goes to chargerState.

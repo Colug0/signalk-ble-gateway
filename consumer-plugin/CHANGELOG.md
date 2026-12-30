@@ -4,6 +4,10 @@
 
 - Convert SmartSolar MPPT yield today to exact joules. A raw value of 83 was
   published as 2988000.0000000005 J instead of 2988000 J.
+- Publish battery-side DC power for SmartSolar MPPT (`electrical.solar.<id>.power`)
+  and BMV/SmartShunt (`electrical.batteries.<id>.power`), calculated as
+  voltage × current with `units: "W"` metadata, following the
+  signalk-venus-plugin path for `/Dc/0/Power`.
 
 ## 0.2.5
 

@@ -141,20 +141,42 @@ function measurementDelta(device, decoded) {
     ])
   }
 
+  const published = candidates
+    .filter(([, value]) => value != null)
+    .map(([path, value]) => ({ path, value }))
+  const meta = []
   const consumedPath = `electrical.batteries.${device.id}.capacity.consumedCharge`
-  const publishCharge = decoded.record_type === 0x0a && values.consumed_ah != null
+  if (decoded.record_type === 0x0a && values.consumed_ah != null) {
+    meta.push({ path: consumedPath, value: {
+      units: 'C', description: 'Victron consumed charge since full (negative when discharged)'
+    } })
+  }
+  // `power` is not a schema leaf below batteries or solar. It follows the
+  // signalk-venus-plugin, which publishes Victron /Dc/0/Power as
+  // <group>.<id>.power, so the unit is supplied explicitly.
+  for (const { path } of published) {
+    if (path.endsWith('.power')) {
+      meta.push({ path, value: { units: 'W', description: 'DC power, voltage × current' } })
+    }
+  }
   return {
     updates: [{
-      ...(publishCharge ? { meta: [{ path: consumedPath, value: {
-        units: 'C', description: 'Victron consumed charge since full (negative when discharged)'
-      } }] } : {}),
+      ...(meta.length > 0 ? { meta } : {}),
       source: { label: 'Victron BLE', src: device.id },
       timestamp: new Date().toISOString(),
-      values: candidates
-        .filter(([, value]) => value != null)
-        .map(([path, value]) => ({ path, value }))
+      values: published
     }]
   }
+}
+
+/**
+ * DC power from an advertised voltage and current, or null when either is
+ * unavailable. Rounded to 0.01 W: voltage carries 0.01 V and current at most
+ * 0.001 A resolution, so further digits are only floating-point residue.
+ */
+function dcPower(voltage, current) {
+  if (voltage == null || current == null) return null
+  return Math.round(voltage * current * 100) / 100
 }
 
 // Signal K models solar controllers under electrical.solar, which carries
@@ -165,6 +187,8 @@ function solarChargerCandidates(id, values) {
   return [
     [`${base}.voltage`, values.battery_voltage_v],
     [`${base}.current`, values.battery_charging_current_a],
+    // Battery-side output power; panelPower is the PV input power.
+    [`${base}.power`, dcPower(values.battery_voltage_v, values.battery_charging_current_a)],
     [`${base}.panelPower`, values.solar_power_w],
     [`${base}.yieldToday`, values.yield_today_j],
     [`${base}.loadCurrent`, values.external_device_load_a],
@@ -196,6 +220,7 @@ function batteryMonitorCandidates(id, values) {
   return [
     [`${base}.voltage`, values.battery_voltage_v],
     [`${base}.current`, values.battery_current_a],
+    [`${base}.power`, dcPower(values.battery_voltage_v, values.battery_current_a)],
     [`${base}.capacity.stateOfCharge`, values.state_of_charge_percent == null
       ? null : values.state_of_charge_percent / 100],
     [`${base}.capacity.timeRemaining`, values.time_to_go_s],

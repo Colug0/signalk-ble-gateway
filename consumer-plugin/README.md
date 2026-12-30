@@ -84,6 +84,7 @@ leaves for panel power and daily yield:
 ```text
 electrical.solar.<id>.voltage
 electrical.solar.<id>.current
+electrical.solar.<id>.power
 electrical.solar.<id>.panelPower
 electrical.solar.<id>.yieldToday
 electrical.solar.<id>.loadCurrent
@@ -91,6 +92,15 @@ electrical.solar.<id>.loadCurrent
 
 Yield is published in joules, the Signal K unit for `yieldToday`. The
 advertisement carries 0.01 kWh units, which the consumer converts.
+
+`power` is the battery-side DC power in watts, published for SmartSolar MPPT
+(`electrical.solar.<id>.power`) and BMV/SmartShunt
+(`electrical.batteries.<id>.power`). The advertisements carry no power field,
+so it is calculated as voltage × current and omitted when either is
+unavailable. It is not a schema leaf below these groups; the path follows the
+signalk-venus-plugin, which publishes Victron `/Dc/0/Power` the same way, and
+the delta supplies `units: "W"` as metadata. For the MPPT, `panelPower` remains
+the advertised PV input power.
 
 Orion Smart DC-DC converters advertise record `0x04`, which carries only
 voltages:
