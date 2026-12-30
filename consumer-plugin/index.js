@@ -1,11 +1,22 @@
 'use strict'
 
 const { VictronConsumer } = require('./lib/consumer')
-const { offReasonText } = require('./lib/victron')
+const { ALARM_REASON_BITS, offReasonText } = require('./lib/victron')
 
 module.exports = function createPlugin(app) {
   let consumer = null
   let listener = null
+  // Last alarm reason bit field per device ID, so notifications are sent
+  // only when an alarm is raised or cleared, not with every advertisement.
+  let alarmBits = new Map()
+
+  // True when the server still holds a raised notification on this path, for
+  // example from before a restart. Without getSelfPath nothing is assumed.
+  function activeNotification(path) {
+    if (typeof app.getSelfPath !== 'function') return false
+    const state = app.getSelfPath(path)?.value?.state
+    return state !== undefined && state !== 'normal'
+  }
 
   return {
     id: 'signalk-victron-ble-consumer',
@@ -70,7 +81,11 @@ module.exports = function createPlugin(app) {
       listener = advertisement => {
         const result = consumer.accept(advertisement)
         if (result && !result.state.decode_error && result.state.decoded?.measurements) {
-          app.handleMessage(this.id, measurementDelta(result.device, result.state.decoded))
+          const { device, state: { decoded } } = result
+          app.handleMessage(this.id, measurementDelta(device, decoded))
+          const alarms = alarmDelta(device, decoded, alarmBits.get(device.id), activeNotification)
+          if (alarms.bits !== undefined) alarmBits.set(device.id, alarms.bits)
+          if (alarms.delta) app.handleMessage(this.id, alarms.delta)
         }
         const status = consumer.status()
         app.setPluginStatus(
@@ -85,6 +100,7 @@ module.exports = function createPlugin(app) {
       if (listener) listener()
       listener = null
       consumer = null
+      alarmBits = new Map()
       app.setPluginStatus('Stopped')
     },
 
@@ -184,6 +200,65 @@ function measurementDelta(device, decoded) {
       timestamp: new Date().toISOString(),
       values: published
     }]
+  }
+}
+
+/**
+ * Signal K path below which a record's alarm notifications are published, or
+ * null when the record has no alarm field or is not published at all.
+ */
+function alarmBase(device, decoded) {
+  if (decoded.record_type === 0x02) return `electrical.batteries.${device.id}`
+  if (decoded.record_type === 0x0d && DC_METER_GROUPS.has(device.publishAs)) {
+    return `electrical.${device.publishAs}.${device.id}`
+  }
+  return null
+}
+
+/**
+ * Notifications for the alarm reason bit field of a battery monitor or DC
+ * energy meter, one per alarm as the signalk-venus-plugin does:
+ * notifications.<base>.<alarmName>, for example
+ * notifications.electrical.batteries.house.lowStarterVoltage.
+ *
+ * Only changes are sent. A raised bit sends state `alarm`; a bit that was
+ * raised and is now clear sends `normal`. On the first reading after start
+ * (previousBits undefined) a clear bit sends `normal` only if isActive reports
+ * that the server still holds a raised notification on that path.
+ *
+ * Returns { bits, delta }: bits to remember for the next reading (undefined
+ * when the record carries no alarm field) and the delta, or null.
+ */
+function alarmDelta(device, decoded, previousBits, isActive = () => false) {
+  const base = alarmBase(device, decoded)
+  const bits = decoded.measurements?.alarm_reason
+  if (base === null || bits == null) return { bits: undefined, delta: null }
+
+  const label = device.name || device.id
+  const values = []
+  for (const [bit, name, text] of ALARM_REASON_BITS) {
+    const path = `notifications.${base}.${name}`
+    const raised = (bits & bit) !== 0
+    const wasRaised = previousBits === undefined ? isActive(path) : (previousBits & bit) !== 0
+    if (raised && (previousBits === undefined || !wasRaised)) {
+      values.push({ path, value: {
+        state: 'alarm', method: ['visual', 'sound'], message: `${label}: ${text}`
+      } })
+    } else if (!raised && wasRaised) {
+      // A cleared notification asks for no visual or sound method.
+      values.push({ path, value: { state: 'normal', method: [], message: `${label}: ${text}` } })
+    }
+  }
+  if (values.length === 0) return { bits, delta: null }
+  return {
+    bits,
+    delta: {
+      updates: [{
+        source: { label: 'Victron BLE', src: device.id },
+        timestamp: new Date().toISOString(),
+        values
+      }]
+    }
   }
 }
 
@@ -336,3 +411,4 @@ function orionCandidates(id, values) {
 }
 
 module.exports.measurementDelta = measurementDelta
+module.exports.alarmDelta = alarmDelta

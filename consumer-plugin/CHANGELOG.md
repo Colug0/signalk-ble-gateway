@@ -16,6 +16,10 @@
 - Publish the Orion XS and Orion Smart DC-DC off reason as
   `electrical.chargers.<id>.offReason`: `none`, the named reasons such as
   `engine_shutdown`, or `unknown_0x<bits>` for bits without a confirmed name.
+- Publish BMV/SmartShunt alarms as Signal K notifications, one per alarm reason
+  bit, for example `notifications.electrical.batteries.<id>.lowStarterVoltage`,
+  named like the signalk-venus-plugin. They are sent only when an alarm is
+  raised or cleared.
 
 ## 0.2.5
 

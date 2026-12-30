@@ -165,6 +165,26 @@ published as `unknown_0x<bits>` rather than guessed. The web application and
 the status API keep showing the raw bit field. Unknown record types stay
 visible as raw data and never produce guessed measurements.
 
+BMV/SmartShunt alarms (the alarm reason bit field of record `0x02`, and of
+`0x0D` when the DC energy meter is published) become Signal K notifications,
+one per alarm, named like the Venus OS `/Alarms/<Name>` paths that the
+signalk-venus-plugin publishes:
+
+```text
+notifications.electrical.batteries.<id>.lowVoltage
+notifications.electrical.batteries.<id>.lowStarterVoltage
+notifications.electrical.batteries.<id>.lowSoc
+...
+```
+
+The full list is `lowVoltage`, `highVoltage`, `lowSoc`, `lowStarterVoltage`,
+`highStarterVoltage`, `lowTemperature`, `highTemperature`, `midVoltage`,
+`overload`, `dcRipple`, `lowVAcOut`, `highVAcOut`, `shortCircuit` and
+`bmsLockout`. A raised alarm sends state `alarm` with method `visual` and
+`sound`; when it clears, `normal` follows. Notifications are sent only when an
+alarm changes, not with every advertisement. After a restart, an alarm the
+server still shows as raised is cleared on the first reading without it.
+
 ## Records decoded from the specification but not yet tested
 
 The following records are decoded from the published Victron "Extra

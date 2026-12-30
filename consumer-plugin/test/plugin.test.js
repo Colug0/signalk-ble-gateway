@@ -3,8 +3,25 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
+const crypto = require('node:crypto')
 const createPlugin = require('../index')
-const { measurementDelta } = require('../index')
+const { alarmDelta, measurementDelta } = require('../index')
+
+// Encrypted battery monitor (0x02) advertisement with the given alarm bits.
+function batteryMonitorAdvertisement(keyHex, mac, alarmReason, nonce) {
+  const clear = Buffer.alloc(16)
+  clear.writeUInt16LE(0xffff, 0)
+  clear.writeInt16LE(1333, 2)
+  clear.writeUInt16LE(alarmReason, 4)
+  const key = Buffer.from(keyHex, 'hex')
+  const counter = Buffer.alloc(16)
+  counter.writeUInt16LE(nonce, 0)
+  const cipher = crypto.createCipheriv('aes-128-ctr', key, counter)
+  const encrypted = Buffer.concat([cipher.update(clear), cipher.final()])
+  const header = Buffer.from([0x10, 0x00, 0x89, 0xa3, 0x02, 0, 0, key[0]])
+  header.writeUInt16LE(nonce, 5)
+  return { mac, manufacturerData: { 737: Buffer.concat([header, encrypted]).toString('hex') } }
+}
 
 function harness() {
   const app = new EventEmitter()
@@ -368,4 +385,92 @@ test('does not publish a secondary battery when auxiliary voltage is unavailable
   })
 
   assert.deepEqual(delta.updates[0].values, [])
+})
+
+const shunt = { id: 'house', name: 'House' }
+const shuntReading = alarm_reason => ({ record_type: 0x02, measurements: { alarm_reason } })
+const alarmPath = name => `notifications.electrical.batteries.house.${name}`
+
+test('raises one notification per alarm reason bit', () => {
+  const { bits, delta } = alarmDelta(shunt, shuntReading(0x0009), undefined)
+  assert.equal(bits, 0x0009)
+  assert.deepEqual(delta.updates[0].values, [
+    { path: alarmPath('lowVoltage'), value: {
+      state: 'alarm', method: ['visual', 'sound'], message: 'House: Low voltage'
+    } },
+    { path: alarmPath('lowStarterVoltage'), value: {
+      state: 'alarm', method: ['visual', 'sound'], message: 'House: Low starter voltage'
+    } }
+  ])
+})
+
+test('sends alarm notifications only when an alarm changes', () => {
+  assert.equal(alarmDelta(shunt, shuntReading(0x0008), 0x0008).delta, null)
+  assert.equal(alarmDelta(shunt, shuntReading(0), 0).delta, null)
+  // First reading after start without alarms and without a stale notification.
+  assert.deepEqual(alarmDelta(shunt, shuntReading(0), undefined), { bits: 0, delta: null })
+
+  const cleared = alarmDelta(shunt, shuntReading(0x0002), 0x0008).delta.updates[0].values
+  assert.deepEqual(cleared, [
+    { path: alarmPath('highVoltage'), value: {
+      state: 'alarm', method: ['visual', 'sound'], message: 'House: High voltage'
+    } },
+    { path: alarmPath('lowStarterVoltage'), value: {
+      state: 'normal', method: [], message: 'House: Low starter voltage'
+    } }
+  ])
+})
+
+test('clears a notification left raised from before a restart', () => {
+  const stale = path => path === alarmPath('lowSoc')
+  const values = alarmDelta(shunt, shuntReading(0), undefined, stale).delta.updates[0].values
+  assert.deepEqual(values.map(({ path, value }) => [path, value.state]), [
+    [alarmPath('lowSoc'), 'normal']
+  ])
+})
+
+test('publishes DC energy meter alarms only below its chosen group', () => {
+  const reading = { record_type: 0x0d, measurements: { alarm_reason: 0x0040 } }
+  assert.equal(alarmDelta({ id: 'wind' }, reading, undefined).delta, null)
+  const values = alarmDelta({ id: 'wind', publishAs: 'chargers' }, reading, undefined)
+    .delta.updates[0].values
+  assert.deepEqual(values.map(({ path }) => path), [
+    'notifications.electrical.chargers.wind.highTemperature'
+  ])
+})
+
+test('ignores records without an alarm field', () => {
+  assert.deepEqual(alarmDelta(shunt, { record_type: 0x01, measurements: {} }, undefined),
+    { bits: undefined, delta: null })
+  assert.deepEqual(alarmDelta(shunt, shuntReading(null), undefined),
+    { bits: undefined, delta: null })
+})
+
+test('the plugin sends alarm notifications on change from live advertisements', () => {
+  const instance = harness()
+  const messages = []
+  instance.app.handleMessage = (id, delta) => messages.push(delta)
+  const key = '00112233445566778899AABBCCDDEEFF'
+  const mac = 'AA:BB:CC:DD:EE:01'
+  instance.plugin.start({ devices: [{ id: 'house', name: 'House', mac, advertisementKey: key }] })
+  const send = (alarm, nonce) => instance.advertisementCallbacks.get(instance.plugin.id)(
+    batteryMonitorAdvertisement(key, mac, alarm, nonce))
+  const notifications = () => messages
+    .flatMap(delta => delta.updates[0].values)
+    .filter(({ path }) => path.startsWith('notifications.'))
+    .map(({ path, value }) => [path, value.state])
+
+  send(0x0008, 1)
+  send(0x0008, 2)
+  send(0, 3)
+  assert.deepEqual(notifications(), [
+    [alarmPath('lowStarterVoltage'), 'alarm'],
+    [alarmPath('lowStarterVoltage'), 'normal']
+  ])
+
+  // Stopping forgets the last state; a restart raises a present alarm again.
+  instance.plugin.stop()
+  instance.plugin.start({ devices: [{ id: 'house', name: 'House', mac, advertisementKey: key }] })
+  send(0x0008, 4)
+  assert.deepEqual(notifications().at(-1), [alarmPath('lowStarterVoltage'), 'alarm'])
 })

@@ -211,6 +211,29 @@ function chargerErrorName(value) {
 }
 
 /**
+ * VE_REG_ALARM_REASON bits of the battery monitor and DC energy meter
+ * records, as in the VE.Direct `AR` field. Names follow the Venus OS
+ * /Alarms/<Name> paths in camel case, as the signalk-venus-plugin publishes
+ * them.
+ */
+const ALARM_REASON_BITS = [
+  [0x0001, 'lowVoltage', 'Low voltage'],
+  [0x0002, 'highVoltage', 'High voltage'],
+  [0x0004, 'lowSoc', 'Low state of charge'],
+  [0x0008, 'lowStarterVoltage', 'Low starter voltage'],
+  [0x0010, 'highStarterVoltage', 'High starter voltage'],
+  [0x0020, 'lowTemperature', 'Low temperature'],
+  [0x0040, 'highTemperature', 'High temperature'],
+  [0x0080, 'midVoltage', 'Mid-point voltage'],
+  [0x0100, 'overload', 'Overload'],
+  [0x0200, 'dcRipple', 'DC ripple'],
+  [0x0400, 'lowVAcOut', 'Low AC output voltage'],
+  [0x0800, 'highVAcOut', 'High AC output voltage'],
+  [0x1000, 'shortCircuit', 'Short circuit'],
+  [0x2000, 'bmsLockout', 'BMS lockout']
+]
+
+/**
  * VE_REG_BMV_AUX_INPUT. Selects how the 16-bit aux field of the battery
  * monitor and DC energy meter records is interpreted.
  */
@@ -632,6 +655,7 @@ const RECORD_DECODERS = {
 }
 
 module.exports = {
+  ALARM_REASON_BITS,
   decodeAuxInput,
   decodeBatteryMonitor,
   decodeBatteryProtect,
