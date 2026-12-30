@@ -13,6 +13,9 @@
   power and aux temperature below the chosen `electrical.chargers`,
   `electrical.solar` or `electrical.alternators` group. The default keeps the
   record diagnostic-only, as before.
+- Publish the Orion XS and Orion Smart DC-DC off reason as
+  `electrical.chargers.<id>.offReason`: `none`, the named reasons such as
+  `engine_shutdown`, or `unknown_0x<bits>` for bits without a confirmed name.
 
 ## 0.2.5
 

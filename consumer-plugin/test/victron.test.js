@@ -16,8 +16,20 @@ const {
   decodeEnvelope,
   decodeLynxSmartBms,
   decodeOrionXs,
-  decodeSolarCharger
+  decodeSolarCharger,
+  offReasonText
 } = require('../lib/victron')
+
+test('renders the off reason bit field as one text value', () => {
+  assert.equal(offReasonText(null), null)
+  assert.equal(offReasonText(undefined), null)
+  assert.equal(offReasonText(0), 'none')
+  assert.equal(offReasonText(0x80), 'engine_shutdown')
+  // Bits without a confirmed name stay visible numerically.
+  assert.equal(offReasonText(0x04), 'unknown_0x00000004')
+  assert.equal(offReasonText(0x84), 'engine_shutdown,unknown_0x00000004')
+  assert.equal(offReasonText(0x80000080), 'engine_shutdown,unknown_0x80000000')
+})
 
 function advertisementFor({ keyHex, modelId = 0xa389, recordType = 2, nonce = 0x1234, clear }) {
   const key = Buffer.from(keyHex, 'hex')

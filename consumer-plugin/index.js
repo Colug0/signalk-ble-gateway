@@ -1,6 +1,7 @@
 'use strict'
 
 const { VictronConsumer } = require('./lib/consumer')
+const { offReasonText } = require('./lib/victron')
 
 module.exports = function createPlugin(app) {
   let consumer = null
@@ -226,7 +227,8 @@ function dcDcConverterCandidates(id, values) {
     [`${base}.inputVoltage`, values.input_voltage_v],
     [`${base}.chargingMode`, chargingMode(values.state_name)],
     [`${base}.chargerState`, values.state_name],
-    [`${base}.chargerError`, values.error_name]
+    [`${base}.chargerError`, values.error_name],
+    [`${base}.offReason`, offReasonText(values.off_reason)]
   ]
 }
 
@@ -327,7 +329,9 @@ function orionCandidates(id, values) {
     [`${base}.inputCurrent`, values.input_current_a],
     [`${base}.chargingMode`, chargingMode(values.state_name)],
     [`${base}.chargerState`, values.state_name],
-    [`${base}.chargerError`, values.error_name]
+    [`${base}.chargerError`, values.error_name],
+    // Explicit extension like chargerState: the schema has no off-reason leaf.
+    [`${base}.offReason`, offReasonText(values.off_reason)]
   ]
 }
 

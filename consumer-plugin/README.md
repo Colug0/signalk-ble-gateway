@@ -152,9 +152,18 @@ defines no leaf for either. They carry the exact VE.Direct names, for example
 precise device state is preserved. A code without a settled meaning is
 published as `unknown_<n>` rather than guessed.
 
-Shutdown reason remains diagnostic-only, visible in the web application and
-the status API. Unknown record types stay visible as raw data and never
-produce guessed measurements.
+Orion XS and Orion Smart DC-DC converters also publish their off reason, an
+explicit extension like `chargerState`:
+
+```text
+electrical.chargers.<id>.offReason
+```
+
+The value is `none` when no reason is set, otherwise the named reasons joined
+by commas, for example `engine_shutdown`. Bits without a confirmed meaning are
+published as `unknown_0x<bits>` rather than guessed. The web application and
+the status API keep showing the raw bit field. Unknown record types stay
+visible as raw data and never produce guessed measurements.
 
 ## Records decoded from the specification but not yet tested
 

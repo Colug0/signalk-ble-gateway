@@ -582,12 +582,33 @@ function decodeDcDcConverter(data) {
   }
 }
 
+/**
+ * Named VE_REG_DEVICE_OFF_REASON_2 bits. Only bits with a confirmed meaning
+ * are listed; any other set bit stays visible numerically.
+ */
+const OFF_REASON_BITS = [
+  // Confirmed against VictronConnect notification #8 on the observed Orion XS.
+  [0x80, 'engine_shutdown']
+]
+
 function decodeOrionOffReasons(value) {
   if (value === null) return []
-  const reasons = []
-  // Confirmed against VictronConnect notification #8 on the observed Orion XS.
-  if ((value & 0x80) !== 0) reasons.push('engine_shutdown')
-  return reasons
+  return OFF_REASON_BITS.filter(([bit]) => (value & bit) !== 0).map(([, name]) => name)
+}
+
+/**
+ * Off reason as one text value: `none` when no bit is set, otherwise the
+ * named reasons, plus `unknown_0x…` for any set bits without a name, joined
+ * by commas. Null when the field is unavailable.
+ */
+function offReasonText(value) {
+  if (value === null || value === undefined) return null
+  if (value === 0) return 'none'
+  const names = decodeOrionOffReasons(value)
+  const named = OFF_REASON_BITS.reduce((mask, [bit]) => mask | bit, 0)
+  const unnamed = (value & ~named) >>> 0
+  if (unnamed !== 0) names.push(`unknown_0x${unnamed.toString(16).padStart(8, '0')}`)
+  return names.join(',')
 }
 
 /**
@@ -627,6 +648,7 @@ module.exports = {
   decodeSolarCharger,
   decodeVeBus,
   normalizeKey,
+  offReasonText,
   RECORD_DECODERS,
   RECORD_TYPES,
   VICTRON_COMPANY_ID

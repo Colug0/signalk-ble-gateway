@@ -147,7 +147,8 @@ test('publishes Orion output and input measurements on charger paths', () => {
     { path: 'electrical.chargers.orionSt.inputCurrent', value: 48.8 },
     { path: 'electrical.chargers.orionSt.chargingMode', value: 'bulk' },
     { path: 'electrical.chargers.orionSt.chargerState', value: 'bulk' },
-    { path: 'electrical.chargers.orionSt.chargerError', value: 'no_error' }
+    { path: 'electrical.chargers.orionSt.chargerError', value: 'no_error' },
+    { path: 'electrical.chargers.orionSt.offReason', value: 'none' }
   ])
 })
 
@@ -247,7 +248,8 @@ test('publishes DC/DC converter voltages on charger paths', () => {
     { path: 'electrical.chargers.orionStart.inputVoltage', value: 13.15 },
     { path: 'electrical.chargers.orionStart.chargingMode', value: 'other' },
     { path: 'electrical.chargers.orionStart.chargerState', value: 'off' },
-    { path: 'electrical.chargers.orionStart.chargerError', value: 'no_error' }
+    { path: 'electrical.chargers.orionStart.chargerError', value: 'no_error' },
+    { path: 'electrical.chargers.orionStart.offReason', value: 'engine_shutdown' }
   ])
 })
 
