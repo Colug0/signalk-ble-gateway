@@ -36,6 +36,20 @@ module.exports = function createPlugin(app) {
                 description: 'Publish BMV/SmartShunt auxiliary voltage as a separate Signal K battery',
                 type: 'string'
               },
+              publishAs: {
+                title: 'DC energy meter: publish as',
+                description: 'Only for a SmartShunt in DC energy meter mode. Signal K has no ' +
+                  'DC-meter group, so its readings stay diagnostic unless you choose the group ' +
+                  'that describes the measured source, for example chargers for a wind generator.',
+                type: 'string',
+                default: '',
+                oneOf: [
+                  { const: '', title: 'Diagnostics only' },
+                  { const: 'chargers', title: 'Charger (electrical.chargers.<id>)' },
+                  { const: 'solar', title: 'Solar (electrical.solar.<id>)' },
+                  { const: 'alternators', title: 'Alternator (electrical.alternators.<id>)' }
+                ]
+              },
               enabled: { title: 'Enabled', type: 'boolean', default: true }
             }
           }
@@ -106,10 +120,12 @@ function chargingMode(state) {
 // A record type without an entry here publishes nothing. Falling back to a
 // path builder written for a different device would emit measurements under
 // paths that do not describe the device that sent them.
-// Records 0x09, 0x0b, 0x0c and 0x0d decode but publish nothing: Signal K has
-// no battery-protect, Multi, VE.Bus or DC-meter group, and inventing paths
-// below an unrelated group would misdescribe the device. Their decoded values
-// are visible in the status API and the web application.
+// Records 0x09, 0x0b and 0x0c decode but publish nothing: Signal K has no
+// battery-protect, Multi or VE.Bus group, and inventing paths below an
+// unrelated group would misdescribe the device. Their decoded values are
+// visible in the status API and the web application. Record 0x0d (DC energy
+// meter) has no group either; it publishes only when the user names the group
+// that describes the metered source (device option publishAs).
 const PATH_BUILDERS = {
   0x01: solarChargerCandidates,
   0x02: batteryMonitorCandidates,
@@ -118,13 +134,14 @@ const PATH_BUILDERS = {
   0x05: smartLithiumCandidates,
   0x06: inverterRsCandidates,
   0x0a: lynxCandidates,
+  0x0d: dcEnergyMeterCandidates,
   0x0f: orionCandidates
 }
 
 function measurementDelta(device, decoded) {
   const values = decoded.measurements
   const builder = PATH_BUILDERS[decoded.record_type]
-  const candidates = builder ? builder(device.id, values) : []
+  const candidates = builder ? builder(device.id, values, device) : []
 
   // A BMV/SmartShunt can advertise its auxiliary input as a starter battery
   // voltage. When configured, expose that reading as a separate Signal K
@@ -232,6 +249,24 @@ function batteryMonitorCandidates(id, values) {
     // The starter and mid-point voltages have no Signal K leaf. They stay in
     // the status API rather than being invented below `voltage`, which the
     // schema defines as a value leaf with only `ripple` beneath it.
+  ]
+}
+
+// Groups a DC energy meter may be published under: each has the dcQualities
+// voltage, current and temperature leaves. Anything else publishes nothing.
+const DC_METER_GROUPS = new Set(['chargers', 'solar', 'alternators'])
+
+// SmartShunt in DC energy meter mode. Published only below the group the user
+// chose for the metered source; the default keeps it diagnostic-only.
+function dcEnergyMeterCandidates(id, values, device = {}) {
+  if (!DC_METER_GROUPS.has(device.publishAs)) return []
+  const base = `electrical.${device.publishAs}.${id}`
+  return [
+    [`${base}.voltage`, values.battery_voltage_v],
+    [`${base}.current`, values.battery_current_a],
+    [`${base}.power`, dcPower(values.battery_voltage_v, values.battery_current_a)],
+    // Aux temperature arrives in kelvin, the Signal K unit.
+    [`${base}.temperature`, values.temperature_k]
   ]
 }
 

@@ -260,6 +260,56 @@ test('publishes nothing for a record type without a path builder', () => {
   assert.deepEqual(delta.updates[0].values, [])
 })
 
+const dcMeterReading = {
+  record_type: 0x0d,
+  measurements: {
+    bmv_monitor_mode: -8,
+    battery_voltage_v: 13.34,
+    alarm_reason: 0,
+    aux_input: 'none',
+    aux_voltage_v: null,
+    mid_voltage_v: null,
+    temperature_k: null,
+    battery_current_a: 2.169
+  }
+}
+
+test('keeps a DC energy meter diagnostic-only by default', () => {
+  for (const publishAs of [undefined, '', 'batteries', 'electrical.chargers']) {
+    const delta = measurementDelta({ id: 'wind', publishAs }, dcMeterReading)
+    assert.deepEqual(delta.updates[0].values, [], `publishAs=${publishAs}`)
+  }
+})
+
+test('publishes a DC energy meter below the chosen group', () => {
+  for (const group of ['chargers', 'solar', 'alternators']) {
+    const update = measurementDelta({ id: 'wind', publishAs: group }, dcMeterReading).updates[0]
+    assert.deepEqual(update.values, [
+      { path: `electrical.${group}.wind.voltage`, value: 13.34 },
+      { path: `electrical.${group}.wind.current`, value: 2.169 },
+      { path: `electrical.${group}.wind.power`, value: 28.93 }
+    ])
+    assert.deepEqual(update.meta.map(({ path }) => path), [`electrical.${group}.wind.power`])
+  }
+})
+
+test('publishes a DC energy meter aux temperature in kelvin', () => {
+  const delta = measurementDelta({ id: 'wind', publishAs: 'chargers' }, {
+    record_type: 0x0d,
+    measurements: { aux_input: 'temperature', temperature_k: 298.15 }
+  })
+  assert.deepEqual(delta.updates[0].values, [
+    { path: 'electrical.chargers.wind.temperature', value: 298.15 }
+  ])
+})
+
+test('offers the DC energy meter groups in the device schema', () => {
+  const { plugin } = harness()
+  const option = plugin.schema.properties.devices.items.properties.publishAs
+  assert.equal(option.default, '')
+  assert.deepEqual(option.oneOf.map(({ const: value }) => value), ['', 'chargers', 'solar', 'alternators'])
+})
+
 test('optionally publishes BMV auxiliary voltage as a secondary battery', () => {
   const delta = measurementDelta({ id: 'house', secondaryBattery: 'starter' }, {
     record_type: 0x02,

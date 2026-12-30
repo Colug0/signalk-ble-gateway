@@ -110,6 +110,19 @@ electrical.chargers.<id>.voltage
 electrical.chargers.<id>.inputVoltage
 ```
 
+A SmartShunt in DC energy meter mode advertises record `0x0D`. Signal K has no
+DC-meter group, so by default its readings stay diagnostic-only. When the meter
+measures a source with a Signal K group, choose that group in the device option
+**DC energy meter: publish as** (`chargers`, `solar` or `alternators`), for
+example `chargers` for a wind generator:
+
+```text
+electrical.<group>.<id>.voltage
+electrical.<group>.<id>.current
+electrical.<group>.<id>.power
+electrical.<group>.<id>.temperature   (aux input in temperature mode)
+```
+
 For Issue #1 testing, please compare these values with `victron-ble read` and
 report the plugin status, Signal K paths, and any errors. Do not post the
 advertisement key. If raw advertisements are needed, mask the MAC address and
@@ -157,7 +170,7 @@ layouts. No hardware was available, so their values are unverified.
 0x09  Smart Battery Protect               -> diagnostic only
 0x0B  Multi RS                            -> diagnostic only
 0x0C  VE.Bus                              -> diagnostic only
-0x0D  DC energy meter                     -> diagnostic only
+0x0D  DC energy meter                     -> diagnostic only, or the group set in publishAs
 ```
 
 The battery monitor and DC energy meter records carry a 16-bit auxiliary field
