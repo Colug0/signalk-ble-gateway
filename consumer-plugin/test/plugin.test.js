@@ -390,10 +390,11 @@ test('does not publish a secondary battery when auxiliary voltage is unavailable
 const shunt = { id: 'house', name: 'House' }
 const shuntReading = alarm_reason => ({ record_type: 0x02, measurements: { alarm_reason } })
 const alarmPath = name => `notifications.electrical.batteries.house.${name}`
+const houseState = bits => ({ base: 'electrical.batteries.house', bits })
 
 test('raises one notification per alarm reason bit', () => {
-  const { bits, delta } = alarmDelta(shunt, shuntReading(0x0009), undefined)
-  assert.equal(bits, 0x0009)
+  const { state, delta } = alarmDelta(shunt, shuntReading(0x0009), undefined)
+  assert.deepEqual(state, houseState(0x0009))
   assert.deepEqual(delta.updates[0].values, [
     { path: alarmPath('lowVoltage'), value: {
       state: 'alarm', method: ['visual', 'sound'], message: 'House: Low voltage'
@@ -405,12 +406,12 @@ test('raises one notification per alarm reason bit', () => {
 })
 
 test('sends alarm notifications only when an alarm changes', () => {
-  assert.equal(alarmDelta(shunt, shuntReading(0x0008), 0x0008).delta, null)
-  assert.equal(alarmDelta(shunt, shuntReading(0), 0).delta, null)
+  assert.equal(alarmDelta(shunt, shuntReading(0x0008), houseState(0x0008)).delta, null)
+  assert.equal(alarmDelta(shunt, shuntReading(0), houseState(0)).delta, null)
   // First reading after start without alarms and without a stale notification.
-  assert.deepEqual(alarmDelta(shunt, shuntReading(0), undefined), { bits: 0, delta: null })
+  assert.deepEqual(alarmDelta(shunt, shuntReading(0), undefined), { state: houseState(0), delta: null })
 
-  const cleared = alarmDelta(shunt, shuntReading(0x0002), 0x0008).delta.updates[0].values
+  const cleared = alarmDelta(shunt, shuntReading(0x0002), houseState(0x0008)).delta.updates[0].values
   assert.deepEqual(cleared, [
     { path: alarmPath('highVoltage'), value: {
       state: 'alarm', method: ['visual', 'sound'], message: 'House: High voltage'
@@ -441,9 +442,30 @@ test('publishes DC energy meter alarms only below its chosen group', () => {
 
 test('ignores records without an alarm field', () => {
   assert.deepEqual(alarmDelta(shunt, { record_type: 0x01, measurements: {} }, undefined),
-    { bits: undefined, delta: null })
+    { state: undefined, delta: null })
   assert.deepEqual(alarmDelta(shunt, shuntReading(null), undefined),
-    { bits: undefined, delta: null })
+    { state: undefined, delta: null })
+  // An unavailable alarm field keeps the last state rather than clearing alarms.
+  assert.deepEqual(alarmDelta(shunt, shuntReading(null), houseState(0x0008)),
+    { state: houseState(0x0008), delta: null })
+})
+
+test('moves alarms to the new path when a SmartShunt changes mode', () => {
+  const meter = { id: 'house', name: 'House', publishAs: 'chargers' }
+  const reading = { record_type: 0x0d, measurements: { alarm_reason: 0x0040 } }
+  const moved = alarmDelta(meter, reading, houseState(0x0040))
+  assert.deepEqual(moved.state, { base: 'electrical.chargers.house', bits: 0x0040 })
+  assert.deepEqual(moved.delta.updates[0].values.map(({ path, value }) => [path, value.state]), [
+    [alarmPath('highTemperature'), 'normal'],
+    ['notifications.electrical.chargers.house.highTemperature', 'alarm']
+  ])
+
+  // A DC energy meter kept diagnostic-only still clears the battery alarm.
+  const hidden = alarmDelta({ id: 'house', name: 'House' }, reading, houseState(0x0040))
+  assert.equal(hidden.state, undefined)
+  assert.deepEqual(hidden.delta.updates[0].values.map(({ path, value }) => [path, value.state]), [
+    [alarmPath('highTemperature'), 'normal']
+  ])
 })
 
 test('the plugin sends alarm notifications on change from live advertisements', () => {

@@ -6,9 +6,9 @@ const { ALARM_REASON_BITS, offReasonText } = require('./lib/victron')
 module.exports = function createPlugin(app) {
   let consumer = null
   let listener = null
-  // Last alarm reason bit field per device ID, so notifications are sent
+  // Last alarm path and bit field per device ID, so notifications are sent
   // only when an alarm is raised or cleared, not with every advertisement.
-  let alarmBits = new Map()
+  let alarmState = new Map()
 
   // True when the server still holds a raised notification on this path, for
   // example from before a restart. Without getSelfPath nothing is assumed.
@@ -83,8 +83,9 @@ module.exports = function createPlugin(app) {
         if (result && !result.state.decode_error && result.state.decoded?.measurements) {
           const { device, state: { decoded } } = result
           app.handleMessage(this.id, measurementDelta(device, decoded))
-          const alarms = alarmDelta(device, decoded, alarmBits.get(device.id), activeNotification)
-          if (alarms.bits !== undefined) alarmBits.set(device.id, alarms.bits)
+          const alarms = alarmDelta(device, decoded, alarmState.get(device.id), activeNotification)
+          if (alarms.state === undefined) alarmState.delete(device.id)
+          else alarmState.set(device.id, alarms.state)
           if (alarms.delta) app.handleMessage(this.id, alarms.delta)
         }
         const status = consumer.status()
@@ -100,7 +101,7 @@ module.exports = function createPlugin(app) {
       if (listener) listener()
       listener = null
       consumer = null
-      alarmBits = new Map()
+      alarmState = new Map()
       app.setPluginStatus('Stopped')
     },
 
@@ -223,35 +224,53 @@ function alarmBase(device, decoded) {
  *
  * Only changes are sent. A raised bit sends state `alarm`; a bit that was
  * raised and is now clear sends `normal`. On the first reading after start
- * (previousBits undefined) a clear bit sends `normal` only if isActive reports
+ * (previous undefined) a clear bit sends `normal` only if isActive reports
  * that the server still holds a raised notification on that path.
  *
- * Returns { bits, delta }: bits to remember for the next reading (undefined
- * when the record carries no alarm field) and the delta, or null.
+ * previous is the state returned for the device's last reading,
+ * { base, bits }. When the notification path changes, for example when a
+ * SmartShunt is switched between battery monitor and DC energy meter mode,
+ * alarms raised on the old path are cleared and the new path is evaluated as
+ * a first reading.
+ *
+ * Returns { state, delta }: the state to pass as previous next time
+ * (undefined when there is nothing to remember) and the delta, or null.
  */
-function alarmDelta(device, decoded, previousBits, isActive = () => false) {
+function alarmDelta(device, decoded, previous, isActive = () => false) {
   const base = alarmBase(device, decoded)
   const bits = decoded.measurements?.alarm_reason
-  if (base === null || bits == null) return { bits: undefined, delta: null }
-
   const label = device.name || device.id
   const values = []
-  for (const [bit, name, text] of ALARM_REASON_BITS) {
-    const path = `notifications.${base}.${name}`
-    const raised = (bits & bit) !== 0
-    const wasRaised = previousBits === undefined ? isActive(path) : (previousBits & bit) !== 0
-    if (raised && (previousBits === undefined || !wasRaised)) {
-      values.push({ path, value: {
-        state: 'alarm', method: ['visual', 'sound'], message: `${label}: ${text}`
-      } })
-    } else if (!raised && wasRaised) {
-      // A cleared notification asks for no visual or sound method.
-      values.push({ path, value: { state: 'normal', method: [], message: `${label}: ${text}` } })
+  const notify = (path, state, text) => values.push({ path, value: {
+    state,
+    // A cleared notification asks for no visual or sound method.
+    method: state === 'alarm' ? ['visual', 'sound'] : [],
+    message: `${label}: ${text}`
+  } })
+
+  let last = previous
+  if (previous !== undefined && previous.base !== base) {
+    for (const [bit, name, text] of ALARM_REASON_BITS) {
+      if ((previous.bits & bit) !== 0) notify(`notifications.${previous.base}.${name}`, 'normal', text)
+    }
+    last = undefined
+  }
+
+  let state = last
+  if (base !== null && bits != null) {
+    state = { base, bits }
+    for (const [bit, name, text] of ALARM_REASON_BITS) {
+      const path = `notifications.${base}.${name}`
+      const raised = (bits & bit) !== 0
+      const wasRaised = last === undefined ? isActive(path) : (last.bits & bit) !== 0
+      if (raised && (last === undefined || !wasRaised)) notify(path, 'alarm', text)
+      else if (!raised && wasRaised) notify(path, 'normal', text)
     }
   }
-  if (values.length === 0) return { bits, delta: null }
+
+  if (values.length === 0) return { state, delta: null }
   return {
-    bits,
+    state,
     delta: {
       updates: [{
         source: { label: 'Victron BLE', src: device.id },

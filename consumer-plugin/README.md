@@ -183,7 +183,9 @@ The full list is `lowVoltage`, `highVoltage`, `lowSoc`, `lowStarterVoltage`,
 `bmsLockout`. A raised alarm sends state `alarm` with method `visual` and
 `sound`; when it clears, `normal` follows. Notifications are sent only when an
 alarm changes, not with every advertisement. After a restart, an alarm the
-server still shows as raised is cleared on the first reading without it.
+server still shows as raised is cleared on the first reading without it. When a
+SmartShunt is switched between battery monitor and DC energy meter mode, its
+alarms on the old path are cleared and raised again on the new one.
 
 ## Records decoded from the specification but not yet tested
 
