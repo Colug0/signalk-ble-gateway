@@ -152,8 +152,10 @@ function decodeSolarCharger(data) {
     charger_error: chargerErrorName(chargerError),
     battery_voltage_v: valueUnless(batteryVoltage, 0x7fff, value => value * 0.01),
     battery_charging_current_a: valueUnless(batteryCurrent, 0x7fff, value => value * 0.1),
-    // Specification unit is 0.01 kWh; 1 kWh is 3.6e6 J.
-    yield_today_j: valueUnless(yieldToday, 0xffff, value => value * 0.01 * 3600000),
+    // Specification unit is 0.01 kWh = 36000 J. Multiplying by the integer
+    // keeps the result exact; value * 0.01 * 3600000 gives, for example,
+    // 2988000.0000000005 for a raw value of 83.
+    yield_today_j: valueUnless(yieldToday, 0xffff, value => value * 36000),
     solar_power_w: valueUnless(solarPower, 0xffff),
     external_device_load_a: valueUnless(externalLoad, 0x1ff, value => value * 0.1)
   }

@@ -158,6 +158,14 @@ test('decodes the documented Solar Charger layout', () => {
   })
 })
 
+test('converts Solar Charger yield to whole joules without rounding residue', () => {
+  const data = Buffer.alloc(12)
+  for (const [raw, joules] of [[1, 36000], [83, 2988000], [0xfffe, 2359224000]]) {
+    data.writeUInt16LE(raw, 6)
+    assert.equal(decodeSolarCharger(data).yield_today_j, joules)
+  }
+})
+
 test('recognizes and decodes an Orion XS envelope', () => {
   const keyHex = '00112233445566778899AABBCCDDEEFF'
   const clear = Buffer.from('03004D05E8016C05E80100000000', 'hex')

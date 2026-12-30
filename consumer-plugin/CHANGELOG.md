@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Convert SmartSolar MPPT yield today to exact joules. A raw value of 83 was
+  published as 2988000.0000000005 J instead of 2988000 J.
+
 ## 0.2.5
 
 - Show the existing Victron BLE icon in the Signal K webapp list.
