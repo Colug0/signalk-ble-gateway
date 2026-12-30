@@ -239,6 +239,9 @@ function alarmBase(device, decoded) {
 function alarmDelta(device, decoded, previous, isActive = () => false) {
   const base = alarmBase(device, decoded)
   const bits = decoded.measurements?.alarm_reason
+  // A record of an alarm-carrying type without its alarm field (a truncated
+  // advertisement) changes nothing, not even the remembered path.
+  if (base !== null && bits == null) return { state: previous, delta: null }
   const label = device.name || device.id
   const values = []
   const notify = (path, state, text) => values.push({ path, value: {
@@ -257,7 +260,7 @@ function alarmDelta(device, decoded, previous, isActive = () => false) {
   }
 
   let state = last
-  if (base !== null && bits != null) {
+  if (base !== null) {
     state = { base, bits }
     for (const [bit, name, text] of ALARM_REASON_BITS) {
       const path = `notifications.${base}.${name}`

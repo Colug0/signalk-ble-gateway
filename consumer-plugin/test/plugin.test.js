@@ -460,6 +460,11 @@ test('moves alarms to the new path when a SmartShunt changes mode', () => {
     ['notifications.electrical.chargers.house.highTemperature', 'alarm']
   ])
 
+  // A truncated reading on the new path keeps the battery alarm as it is.
+  const truncated = { record_type: 0x0d, measurements: { alarm_reason: null } }
+  assert.deepEqual(alarmDelta(meter, truncated, houseState(0x0040)),
+    { state: houseState(0x0040), delta: null })
+
   // A DC energy meter kept diagnostic-only still clears the battery alarm.
   const hidden = alarmDelta({ id: 'house', name: 'House' }, reading, houseState(0x0040))
   assert.equal(hidden.state, undefined)
